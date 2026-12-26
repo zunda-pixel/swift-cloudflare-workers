@@ -114,7 +114,8 @@ func serve(_ key: String, from bucket: R2Bucket, to request: Request) async thro
     return Response(status: .notModified, headers: headers)
   case .object(let object):
     let metadata = object.metadata
-    var headers: HTTPFields = [.eTag: metadata.httpETag]
+    // Without it, a browser can take an upload for a page and run its scripts.
+    var headers: HTTPFields = [.eTag: metadata.httpETag, .xContentTypeOptions: "nosniff"]
     headers[.contentType] = metadata.httpMetadata.contentType
     headers[.contentDisposition] = metadata.httpMetadata.contentDisposition
     headers[.contentLanguage] = metadata.httpMetadata.contentLanguage

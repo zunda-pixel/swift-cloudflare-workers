@@ -11,6 +11,8 @@ public enum WorkersError: Error, Equatable, Sendable {
   case unhandledEvent(String)
   /// A body was longer than the limit, in bytes. The rest was not read.
   case bodyTooLarge(limit: Int)
+  /// A form had more fields and files than the limit.
+  case tooManyFields(limit: Int)
   /// An email could not be sent. `code` is that of Cloudflare, such as `E_RATE_LIMIT_EXCEEDED`.
   case email(code: String, message: String)
   /// The runtime threw a JavaScript error.
@@ -30,6 +32,7 @@ extension WorkersError: CustomStringConvertible {
     case .unsupportedNumber: "unsupportedNumber"
     case .unhandledEvent(let name): "unhandledEvent(\"\(name)\")"
     case .bodyTooLarge(let limit): "bodyTooLarge(limit: \(limit))"
+    case .tooManyFields(let limit): "tooManyFields(limit: \(limit))"
     case .email(let code, let message): "email(code: \"\(code)\", message: \"\(message)\")"
     case .javaScript(let name, let message): "javaScript(name: \"\(name)\", message: \"\(message)\")"
     }

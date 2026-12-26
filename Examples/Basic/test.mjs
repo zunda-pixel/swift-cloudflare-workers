@@ -42,6 +42,33 @@ try {
   assert.equal(echoed.headers.get("x-test"), "yes");
   assert.deepEqual(new Uint8Array(await echoed.arrayBuffer()), bytes);
 
+  for (const path of ["/form", "/stream/form"]) {
+    const form = new FormData();
+    for (const [name, value] of [["tag", "一"], ["note", "a\r\nb&\0"], ["tag", "二"]]) form.append(name, value);
+    form.append("photo", new File([bytes.subarray(0, 50_000)], '../"猫".png', { type: "image/png" }));
+    form.append("photo", new File([], "", { type: "application/octet-stream" }));
+    const read = async (body, headers) => {
+      const response = await worker.fetch(path, { method: "POST", body, headers });
+      return [response.status, await response.text()];
+    };
+    // `FormData` here and that of `worker.fetch` differ, so send the bytes.
+    const encoded = new Response(form);
+    const type = encoded.headers.get("content-type"), body = new Uint8Array(await encoded.arrayBuffer());
+    assert.deepEqual(await read(body, { "Content-Type": type }), [
+      200, ["tag text 一", "note text a\r\nb&\0", "tag text 二", "photo file ../%22猫%22.png image/png 50000 79", "photo text "].join("\n"),
+    ]);
+    const urlencoded = { "Content-Type": "application/x-www-form-urlencoded" };
+    assert.deepEqual(await read("a=1&b=%E5%80%A4+%2B&a=2&c", urlencoded), [200, "a text 1\nb text 値 +\na text 2\nc text "]);
+    assert.deepEqual(await read("", urlencoded), [200, ""]);
+    // Unlike Node, the runtime drops the "%".
+    assert.deepEqual(await read("a=100%", urlencoded), [200, "a text 100"]);
+    assert.equal((await read("a&".repeat(1_001), urlencoded))[0], 413);
+    assert.equal((await read("a=1", { "Content-Type": "text/plain" }))[0], 400);
+    assert.equal((await read(body.subarray(0, 40_000), { "Content-Type": type }))[0], 400);
+    assert.equal((await read(body, { "Content-Type": "multipart/form-data" }))[0], 400);
+    assert.equal((await read("a=" + "b".repeat(100_000), urlencoded))[0], 413);
+  }
+
   const large = Uint8Array.from({ length: 5_000_000 }, (_, i) => i % 251);
   const inverted = await worker.fetch("/stream/invert", { method: "POST", body: large });
   assert.deepEqual(Buffer.from(await inverted.arrayBuffer()), Buffer.from(large.map((byte) => ~byte)));
@@ -314,6 +341,7 @@ try {
   const file = (headers) => worker.fetch("/file", { headers });
   const whole = await file({});
   assert.deepEqual([whole.status, whole.headers.get("content-type"), await whole.text()], [200, "text/plain", "0123456789"]);
+  assert.equal(whole.headers.get("x-content-type-options"), "nosniff");
   const part = await file({ Range: "bytes=2-4" });
   assert.deepEqual([part.status, part.headers.get("content-range"), await part.text()], [206, "bytes 2-4/10", "234"]);
   assert.deepEqual([whole.headers.get("content-disposition"), whole.headers.get("cache-control")], ["attachment", "max-age=60"]);
