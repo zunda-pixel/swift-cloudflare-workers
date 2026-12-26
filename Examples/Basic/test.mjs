@@ -11,6 +11,8 @@ const upstream = createServer((request, response) => {
     const page = '<title>A &amp; 健康</title><!--c--><h1>Hi</h1><script>x</script><b>bold</b><i>i</i><a id="x" href="/y&amp;z">link</a>';
     return response.writeHead(200, { "Content-Type": "text/html", "Content-Length": Buffer.byteLength(page) }).end(page);
   }
+  if (request.url === "/never") return;
+  if (request.url === "/half") return response.writeHead(200, { "Content-Length": 10 }).write("half");
   if (request.url === "/gate") return gate.then(() => response.end(" second"));
   if (request.url === "/redirect") return response.writeHead(302, { Location: "/" }).end();
   setTimeout(() => {
@@ -212,6 +214,16 @@ try {
     assert.fail(`${key} was never written`);
   };
   assert.equal(await eventually("stream-left"), "yes");
+  assert.equal(
+    await (await worker.fetch(`/abort?url=${encodeURIComponent(origin + "/")}&silent=${encodeURIComponent(origin + "/never")}&open=${encodeURIComponent(origin + "/half")}`)).text(),
+    ["finished 200", "late TimeoutError", "aborted AbortError true 1", "already AbortError", "body AbortError"].join("\n"),
+  );
+  // Locally, the runtime notices only while the response is being sent.
+  const watched = (await worker.fetch(`/watched?url=${encodeURIComponent(origin + "/never")}`)).body.getReader();
+  await watched.read();
+  await watched.cancel();
+  assert.equal(await eventually("client-left"), "yes");
+  assert.equal(await eventually("client-left-fetch"), "AbortError");
   assert.equal(await eventually("socket"), "4001 終わり");
   for (const job of ["steady", "flaky"]) {
     assert.equal((await worker.fetch("/jobs", { method: "POST", body: job })).status, 202);
@@ -390,5 +402,6 @@ try {
 } finally {
   await worker.stop();
   upstream.close();
+  upstream.closeAllConnections();
   tcp.close();
 }

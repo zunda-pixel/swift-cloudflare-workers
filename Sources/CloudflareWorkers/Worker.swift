@@ -159,6 +159,7 @@ extension Worker {
           failure = context.failure
           request = Request(head: try Request.head(of: object))
           request.cf = CloudflareProperties(object["cf"].object)
+          request.signal = object["signal"].object.map { AbortSignal($0) }
           do throws(WorkersError) {
             if worker.streamsBody(of: request.head) {
               request.stream = object["body"].object.map { ByteStream($0) }

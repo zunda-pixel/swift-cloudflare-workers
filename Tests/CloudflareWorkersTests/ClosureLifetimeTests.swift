@@ -53,6 +53,20 @@ private final class Marker {
     #expect(ended == 1)
   }
 
+  // ほとんどのリクエストでは、切断が起きないまま終わる。
+  @Test func freesAListenerOfASignalThatWasNeverAborted() async throws {
+    var ended = 0
+    func watch() throws {
+      let marker = Marker { ended += 1 }
+      let request = evaluate("new Request('https://w.test/')")
+      try AbortSignal(request.signal.object!).onAbort { withExtendedLifetime(marker) {} }
+    }
+    try watch()
+    #expect(ended == 0)
+    try await collectGarbage()
+    #expect(ended == 1)
+  }
+
   // 追い出された Durable Object は、JavaScript がハンドラーを手放したら解放する。
   @Test func freesADurableObjectThatJavaScriptDropped() async throws {
     var ended = 0

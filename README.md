@@ -47,6 +47,7 @@ struct App: Worker {
 | `TCPSocket` | `connect()`: TCP connections with and without TLS |
 | `HTMLRewriter` | HTMLRewriter |
 | `Request.form` | HTML forms and file uploads |
+| `Request.signal`, `AbortController` | noticing that the client left, and stopping a `fetch` |
 | `Request.cf` | the country, the network and more of the client |
 | `Cache` | the Cache API |
 | `ExecutionContext.waitUntil`, `passThroughOnException` | the methods of `ctx` |
@@ -95,6 +96,29 @@ A form is read into memory as a whole and takes several times its size there, so
 The sender chooses the names and the types of the files. Store a file under a key that you make, and allow only types you know, as above. If you serve it with another type of the sender, such as `text/html` or `image/svg+xml`, or with no type at all, a script of the sender can run on your domain. Send `X-Content-Type-Options: nosniff` with it, because the content need not be of the type it claims.
 
 A page of any site can send a form to your Worker with the cookies of its visitor. If you use cookies, check `Origin` as for [WebSockets](#websockets).
+
+## Stopping early
+
+```swift
+let answer = try await Fetcher.global.fetch(upstream, signal: request.signal)
+```
+
+`request.signal` is aborted when the client leaves while your code still works on the response: before `fetch` has returned, or while the closure of a `ByteStream` writes. Give it to `fetch` or `open`, and the request to the other server stops too, with an `AbortError` as `.javaScript`. To clean up, use `onAbort`. What must still finish there belongs in `context.waitUntil`:
+
+```swift
+let id = request.query("id") ?? ""
+try request.signal?.onAbort {
+  try? context.waitUntil { try await env.kv("JOBS").delete(id) }
+}
+```
+
+Copy what you need out of the request first, as with `id`. If the closure uses `request` or its signal, both stay in memory after every request whose client does not leave.
+
+The signal is not aborted while the runtime sends a body on its own: one that is in memory, or a stream that you pass on from another server. Such a stream is closed when the client leaves, but nothing tells you. Do not rely on `onAbort` for work that must always happen.
+
+It needs `compatibility_date` 2026-11-17 or later, or the flag `enable_request_signal`. In `wrangler dev`, a client that leaves before the response has begun goes unnoticed.
+
+To stop a request for a reason of your own, make an `AbortController`, give its `signal` to `fetch`, and call `abort()`. `AbortSignal.any` joins several signals, and `timeout` works together with a signal.
 
 ## WebSockets
 

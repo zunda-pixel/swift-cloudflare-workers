@@ -150,6 +150,7 @@ func handlers(for instance: any DurableObject, named name: String) -> JSObject {
       do {
         guard let object = arguments.first?.object else { throw WorkersError.unexpectedValue("fetch") }
         var request = Request(head: try Request.head(of: object))
+        request.signal = object["signal"].object.map { AbortSignal($0) }
         if instance.streamsBody(of: request.head) {
           request.stream = object["body"].object.map { ByteStream($0) }
         } else {

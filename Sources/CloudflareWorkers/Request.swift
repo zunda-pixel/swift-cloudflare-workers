@@ -12,6 +12,15 @@ public struct Request: Sendable {
   /// Another Worker that calls this one can leave it out or write anything into it.
   public var cf: CloudflareProperties?
 
+  /// Aborted when the client leaves while your code still works on the response: before `fetch` has returned, or while the
+  /// closure of a `ByteStream` writes. `nil` for a request you make.
+  ///
+  /// It is not aborted while the runtime sends a body that is in memory or that you pass on from elsewhere.
+  ///
+  /// It needs `compatibility_date` 2026-11-17 or later, or the flag `enable_request_signal`. Without them it is never aborted.
+  /// Sending this request on does not send the signal on. Give it to `Fetcher.fetch`.
+  public var signal: AbortSignal?
+
   public init(head: HTTPRequest, body: [UInt8] = []) {
     self.head = head
     self.body = body
