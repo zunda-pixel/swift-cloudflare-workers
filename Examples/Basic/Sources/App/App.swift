@@ -93,6 +93,12 @@ struct App: Worker {
     case (.get, "/limited"):
       return Response(status: try await env.rateLimiter(.limiter).allows(request.query("key") ?? "") ? .ok : .tooManyRequests)
 
+    case (.get, "/abort"):
+      return Response(try await checkAbort(request, context: context))
+
+    case (.get, "/watched"):
+      return try watchClient(request, env: env, context: context)
+
     case (.get, "/slow"):
       let upstream = try Request(url: request.query("url") ?? "")
       return try await Fetcher.global.fetch(upstream, timeout: .milliseconds(10), maximumBodySize: 100)

@@ -15,15 +15,18 @@ public struct Fetcher {
   ///     on the way, so leave it off when they hold a secret, or when the URL comes from a user.
   ///   - cf: Features of Cloudflare for this request, as a JSON object, such as `{"cacheTtl":300}`.
   ///     See [the list](https://developers.cloudflare.com/workers/runtime-apis/request/#the-cf-property-requestinitcfproperties).
+  ///   - signal: Stops the exchange, including the body, when it is aborted. This throws `AbortError` as `.javaScript` then. Give
+  ///     it `Request.signal` to stop when your own client leaves.
   public func fetch(
     _ request: Request,
     timeout: Duration? = nil,
     maximumBodySize: Int? = nil,
     followsRedirects: Bool = false,
-    cf: String? = nil
+    cf: String? = nil,
+    signal: AbortSignal? = nil
   ) async throws(WorkersError) -> Response {
     try await Response(
-      await open(request, timeout: timeout, followsRedirects: followsRedirects, cf: cf), maximumBodySize: maximumBodySize)
+      await open(request, timeout: timeout, followsRedirects: followsRedirects, cf: cf, signal: signal), maximumBodySize: maximumBodySize)
   }
 
   /// Returns as soon as the status and the headers arrive, so you can use them even if the body breaks off.
@@ -31,13 +34,16 @@ public struct Fetcher {
   /// Then call `IncomingResponse.body` or `cancel`. `timeout` includes the time until the body is read. The other parameters
   /// are those of `fetch`.
   public func open(
-    _ request: Request, timeout: Duration? = nil, followsRedirects: Bool = false, cf: String? = nil
+    _ request: Request, timeout: Duration? = nil, followsRedirects: Bool = false, cf: String? = nil, signal: AbortSignal? = nil
   ) async throws(WorkersError) -> IncomingResponse {
-    let signal = try timeout.map { timeout throws(WorkersError) in
-      try JSObject.global.AbortSignal.object?.call("timeout", [timeout.milliseconds]) ?? .undefined
-    }
+    var signals: [AbortSignal] = []
+    if let timeout { signals.append(try .timeout(timeout)) }
+    if let signal { signals.append(signal) }
+    // The runtime ignores the signal of an incoming request here, unless it is wrapped or the Worker has the compatibility
+    // flag `request_signal_passthrough`.
+    let combined = signals.isEmpty ? nil : try AbortSignal.any(signals)
     let options = makeObject([
-      "signal": signal, "redirect": followsRedirects ? "follow" : nil, "cf": try cf.map(parseJSON),
+      "signal": combined?.object, "redirect": followsRedirects ? "follow" : nil, "cf": try cf.map(parseJSON),
     ])
     guard let response = try await object.callAsync("fetch", [request.jsObject(), options]).object else {
       throw .unexpectedValue("fetch")
