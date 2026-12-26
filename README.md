@@ -46,6 +46,7 @@ struct App: Worker {
 | `Response.webSocket`, `Fetcher.webSocket`, `DurableObjectState.acceptWebSocket` | WebSockets: server, client, and with hibernation in Durable Objects |
 | `TCPSocket` | `connect()`: TCP connections with and without TLS |
 | `HTMLRewriter` | HTMLRewriter |
+| `Request.form` | HTML forms and file uploads |
 | `Request.cf` | the country, the network and more of the client |
 | `Cache` | the Cache API |
 | `ExecutionContext.waitUntil`, `passThroughOnException` | the methods of `ctx` |
@@ -73,6 +74,27 @@ func fetch(_ request: Request, env: Env, context: ExecutionContext) async throws
 Read a stream with `for try await part in stream`, collect it with `stream.bytes(maximumSize:)`, or pass it on. What you pass on does not go through Swift. `Fetcher.open`, `Cache.open`, `KVNamespace.stream`, `R2Bucket.get`, `IncomingEmail` and `AI.stream` give streams, and `Response`, `Request`, KV and R2 take them. R2 must know the size before: `stream.withSize(size)`.
 
 If the closure of `ByteStream` throws, the status is already sent. The client sees that the body broke off.
+
+## Forms
+
+```swift
+let form = try await request.form()
+let title = form.text("title") ?? ""
+if let photo = form.file("photo") {
+  guard ["image/jpeg", "image/png", "image/webp"].contains(photo.contentType) else {
+    return Response("Unsupported Media Type", status: .unsupportedMediaType)
+  }
+  try await env.r2("UPLOADS").put("photos/\(id)", photo.content, httpMetadata: R2HTTPMetadata(contentType: photo.contentType))
+}
+```
+
+`form` reads `multipart/form-data` and `application/x-www-form-urlencoded`. It throws for anything else, for a broken `multipart` body, and for more than 1,000 fields and files. Change that with `form(maximumFields:)`. A name can be there several times: use `texts` and `files`, or `entries` for everything in order. `file` is `nil` if the user chose none.
+
+A form is read into memory as a whole and takes several times its size there, so set a limit with `Worker.maximumBodySize(for:)`, or with `form(maximumSize:)` if the body is a stream. For large files, let the browser send the file alone as the body, and stream it.
+
+The sender chooses the names and the types of the files. Store a file under a key that you make, and allow only types you know, as above. If you serve it with another type of the sender, such as `text/html` or `image/svg+xml`, or with no type at all, a script of the sender can run on your domain. Send `X-Content-Type-Options: nosniff` with it, because the content need not be of the type it claims.
+
+A page of any site can send a form to your Worker with the cookies of its visitor. If you use cookies, check `Origin` as for [WebSockets](#websockets).
 
 ## WebSockets
 
@@ -365,7 +387,7 @@ let baseURL = try config.requiredString(forKey: "api.base-url")  // API_BASE_URL
 
 ## Limits
 
-- Bodies are read into memory unless you ask for a stream. Implement `Worker.maximumBodySize(for:)` to refuse long requests with status 413, and `responseToUnreadableBody` to answer when a client breaks off. Neither applies where `streamsBody` returns `true`: use `stream.bytes(maximumSize:)` there, or count the bytes.
+- Bodies are read into memory unless you ask for a stream. Implement `Worker.maximumBodySize(for:)` to refuse long requests with status 413, and `responseToUnreadableBody` to answer when a client breaks off. Neither applies where `streamsBody` returns `true`: use `stream.bytes(maximumSize:)` or `form(maximumSize:)` there, or count the bytes.
 - Images covers transformations, not the images that Cloudflare stores. Browser Run covers Quick Actions, not Puppeteer or sessions.
 - RPC carries data only: no functions, streams or objects with methods.
 - R2 has no checksums, storage classes or customer keys (SSE-C).

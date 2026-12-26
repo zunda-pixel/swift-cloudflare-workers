@@ -140,6 +140,9 @@ struct App: Worker {
       let status = try await env.workflow("SIGNUP").instance(request.query("id") ?? "").status()
       return Response("\(status.name) \(status.output ?? "-") \(status.error ?? "-")")
 
+    case (.post, "/form"), (.post, "/stream/form"):
+      return try await answerForm(request)
+
     case (.post, "/stream/invert"):
       guard let source = request.stream else { return Response(status: .badRequest) }
       return Response(stream: try ByteStream { writer in
